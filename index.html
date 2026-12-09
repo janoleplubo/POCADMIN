@@ -1095,7 +1095,7 @@ const QH_GROUPS = [
   { nom:"Manutention et bruit", lines:[
     "## Risque de manutention manuelle",
     "- Charge lourde ou encombrante : porter à deux ou utiliser un chariot.",
-    "- Dos droit, genoux fléchis, charge près du corps. Ne pas tourner le buste.",,
+    "- Dos droit, genoux fléchis, charge près du corps. Ne pas tourner le buste.",
     "## Risque bruit",
     "- Bouchons ou casque anti-bruit dès qu'on doit hausser la voix pour se faire entendre.",
     "- Une audition perdue ne revient pas."
@@ -1179,7 +1179,7 @@ function computeThemesText(){
   const f = qhFlags();
   const out = [];
   CONFIG.socleQuartHeure.forEach(l=>out.push(l));
-  g.lines.forEach(l=>out.push(l.replace("@ADRESSE@", qhAdresse() || DOTS)));
+  (g.lines||[]).filter(l=>typeof l==="string").forEach(l=>out.push(l.replace("@ADRESSE@", qhAdresse() || DOTS)));
   Object.keys(QH_SPECIAUX).forEach(k=>{ if(f[k]) QH_SPECIAUX[k].lines.forEach(l=>out.push(l)); });
   return out.join("\n");
 }
@@ -2913,7 +2913,7 @@ function render(){
     if(currentStep==="pdf") html += renderStep4();
     if(currentStep==="materiel") html += renderStepMateriel();
     html += '</main>';
-    html += '<div class="footer-note">Paris Ouest Construction — outil interne créé par Jean Bourdel pour l\'équipe CASVP. Ne pas diffuser en dehors de l\'équipe. <span style="opacity:.7">Version 83 · web et mobile · 12/11/2026</span></div>';
+    html += '<div class="footer-note">Paris Ouest Construction — outil interne créé par Jean Bourdel pour l\'équipe CASVP. Ne pas diffuser en dehors de l\'équipe. <span style="opacity:.7">Version 84 · web et mobile · 12/11/2026</span></div>';
   }
   app.innerHTML = html;
 }
