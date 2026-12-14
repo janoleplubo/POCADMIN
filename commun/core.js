@@ -677,6 +677,10 @@ function buildSettings(){
 function applySettings(o){
   if(!o || typeof o!=="object") return;
   ["corpsDeMetier","risques","epi","textes","socleQuartHeure"].forEach(k=>{ if(o[k]!==undefined) CONFIG[k] = clone(o[k]); });
+  /* modes opératoires "auto" des réglages par défaut : ajoutés s'ils manquent dans le fichier de réglages */
+  if(Array.isArray(o.corpsDeMetier) && typeof SETTINGS_DEFAULTS!=="undefined" && SETTINGS_DEFAULTS.corpsDeMetier){
+    SETTINGS_DEFAULTS.corpsDeMetier.filter(m=>m.auto && !CONFIG.corpsDeMetier.some(x=>x.id===m.id)).forEach(m=>CONFIG.corpsDeMetier.push(clone(m)));
+  }
   if(o.accessCode!==undefined && o.accessCode!=="") CONFIG.accessCode = o.accessCode;
   CONFIG.adminCodeHash = o.adminCodeHash || CONFIG.adminCodeHash || "";
   if(Array.isArray(o.qhGroups)){ QH_GROUPS.length = 0; clone(o.qhGroups).forEach(g=>{ if(g && Array.isArray(g.lines)) g.lines = g.lines.filter(l=>typeof l==="string"); QH_GROUPS.push(g); }); }
@@ -692,8 +696,11 @@ async function loadSharedSettings(){
   }catch(e){}
   try{
     const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 4000);
-    const r = await fetch(SETTINGS_FILE+"?t="+Date.now(), {cache:"no-store", signal:ctl.signal}); clearTimeout(t);
-    if(!r.ok) return;
+    let r = null;
+    for(const u of (typeof SETTINGS_URLS!=="undefined" ? SETTINGS_URLS : [SETTINGS_FILE])){
+      try{ const x = await fetch(u+"?t="+Date.now(), {cache:"no-store", signal:ctl.signal}); if(x.ok){ r = x; break; } }catch(e){ break; }
+    }
+    clearTimeout(t); if(!r) return;
     const txt = await r.text(); const o = JSON.parse(txt);
     if(o.updated && o.updated===SETTINGS_INFO.updated) return;
     applySettings(o); lsSet(SETTINGS_CACHE_KEY, txt);
