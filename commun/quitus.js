@@ -19,51 +19,147 @@ function qFileName(){
   const clean = s=>String(s||"").replace(/[\\/:*?"<>|]+/g,"-").replace(/\s+/g," ").trim();
   return [ "Quitus levée de réserves", clean(quitus.chantier), clean(quitus.appart) ].filter(Boolean).join(" ") + (quitus.mode==="signed"?" signé":"");
 }
-function qPdf(signed){
-  const { jsPDF } = window.jspdf; const pdf = new jsPDF({ unit:"mm", format:"a4", compress:true }); const D = new Doc(pdf); D.showFooter = true; D.band = false; D.newPage();
-  const p = pdf, W = D.pageW, m = D.margin, cw = D.contentW;
-  try{ p.addImage(LOGO_B64,"PNG",W/2-14,D.y+4,28,28); }catch(e){}
-  let y = D.y + 46;
-  p.setFont("helvetica","bold"); p.setFontSize(20); p.setTextColor(30,30,30); p.text("Quitus de levée de réserves", W/2, y, {align:"center"});
-  y += 20;
-  const dt = dateFr(quitus.date);
-  [["Chantier :", quitus.chantier],["Date :", dt],["Lieu :", quitus.appart], ...((quitus.refExpert||"").trim()?[["Réf. expert :", quitus.refExpert.trim()]]:[]), ...((quitus.refDO||"").trim()?[["Réf. DO :", quitus.refDO.trim()]]:[])].forEach(([l,v])=>{
-    p.setFont("helvetica","bold"); p.setFontSize(12); p.text(l, m, y);
-    p.setFont("helvetica","normal"); p.text(String(v||""), m+p.getTextWidth(l)+3, y); y += 8;
+/* ===== PDF du quitus : deux présentations à comparer (QUITUS_DESIGN = "A" ou "B") ===== */
+let QUITUS_DESIGN = "A";
+const Q_ORANGE = [234,79,0], Q_BOTTOM = 277;
+function qData(){
+  const o = {};
+  o.dt = dateFr(quitus.date); o.nom = (quitus.nom||"").trim();
+  o.rex = (quitus.refExpert||"").trim(); o.rdo = (quitus.refDO||"").trim();
+  o.lignes = String(quitus.reserves||"").split("\n").map(s=>s.trim()).filter(Boolean);
+  o.ob = String(quitus.obs||"").trim();
+  o.at = (quitus.sig && typeof SIG_AT!=="undefined") ? SIG_AT[quitus.sig] : null;
+  o.signedTxt = o.at ? (o.at.d+" à "+o.at.h) : o.dt;
+  o.fin = "Sans nouvelle de votre part sous 15 jours à réception de la présente, nous considérerons que les travaux effectués ne donnent pas lieu à commentaire et vous donnent entière satisfaction.";
+  return o;
+}
+function qNewPdf(){
+  const { jsPDF } = window.jspdf; const pdf = new jsPDF({ unit:"mm", format:"a4", compress:true });
+  const D = new Doc(pdf); D.showFooter = true; D.band = false; D.newPage(); return [pdf, D];
+}
+/* saut de page si h mm ne tiennent pas ; la page de suite reçoit un petit rappel en haut */
+function qEnsure(D, y, h, suite){
+  if(y + h <= Q_BOTTOM) return y;
+  const p = D.pdf; D.newPage();
+  const sc = QUITUS_DESIGN==="B" ? [30,30,30] : Q_ORANGE;
+  p.setFont(QUITUS_DESIGN==="B"?"times":"helvetica","bold"); p.setFontSize(10); p.setTextColor(sc[0],sc[1],sc[2]);
+  p.text("Quitus de levée de réserves (suite)", D.margin, D.margin+4);
+  p.setTextColor(90,90,90); p.setFont("helvetica","normal"); p.text(String(quitus.chantier||""), D.pageW-D.margin, D.margin+4, {align:"right"});
+  p.setDrawColor(sc[0],sc[1],sc[2]); p.setLineWidth(0.4); p.line(D.margin, D.margin+7, D.pageW-D.margin, D.margin+7);
+  p.setTextColor(30,30,30); p.setFont("helvetica","normal"); p.setFontSize(12);
+  return D.margin + 18;
+}
+function qFin(p, W, cw, m, y, o){
+  p.setFont("helvetica","italic"); p.setFontSize(10); p.setTextColor(60,60,60);
+  const fin = p.splitTextToSize(o.fin, cw);
+  p.text(fin, W/2, Math.max(y+14, 266), {align:"center"}); p.setTextColor(30,30,30);
+}
+/* ligne de points « ........ » qui remplit une largeur donnée, comme à la main sur un formulaire papier */
+function qDots(p, x, y, w){ const dw = p.getTextWidth("."); p.setFont("helvetica","normal"); p.setTextColor(60,60,60); p.text(".".repeat(Math.max(3,Math.floor(w/dw))), x, y); p.setTextColor(30,30,30); }
+function qPdf(signed){ return QUITUS_DESIGN==="B" ? qPdfB(signed) : qPdfA(signed); }
+
+function qPdfA(signed){
+  const [p, D] = qNewPdf(); const o = qData();
+  const W = D.pageW, m = D.margin, cw = D.contentW;
+  /* en-tête en vectoriel : le bloc texte a exactement la hauteur du logo (recadré) */
+  const hy = D.y + 3, hh = 25.4, lw = hh*249/232;
+  try{ p.addImage(LOGO_CROP_B64,"PNG",m,hy,lw,hh); }catch(e){}
+  const hx = m + lw + 5.3;
+  p.setTextColor(20,20,20); p.setFont("helvetica","bold"); p.setFontSize(18.75); p.text("PARIS-OUEST CONSTRUCTION", hx, hy+5.1);
+  p.setFont("helvetica","normal"); p.setFontSize(7.5); p.setTextColor(50,50,50);
+  ["ENTREPRISE GÉNÉRALE DE BÂTIMENT DEPUIS 1945","TRAVAUX NEUFS - RÉHABILITATION - MAINTENANCE","RESTAURATION DE MONUMENTS HISTORIQUES"].forEach((t,i)=>p.text(t, hx, hy+11.5+i*3.97));
+  p.setFont("helvetica","bold"); p.setFontSize(7.9); p.setTextColor(20,20,20); p.text("78, Bd Saint-Marcel 75005 PARIS - Tél : 01 69 74 14 22", hx, hy+24.8);
+  let y = hy + hh + 28;
+  p.setFont("helvetica","bold"); p.setFontSize(22.5); p.setTextColor(206,104,58); p.text("Quitus de levée de réserves", W/2, y, {align:"center"});
+  p.setTextColor(30,30,30); y += 24;
+  /* bloc d'informations, dans un cadre léger */
+  const infos = [["Chantier", quitus.chantier],["Date", o.dt],["Lieu", quitus.appart]];
+  const refs = [o.rex?["Réf. expert", o.rex]:null, o.rdo?["Réf. DO", o.rdo]:null];
+  p.setFont("helvetica","bold"); p.setFontSize(10.5);
+  const lwid = ls => Math.max(...ls.map(l=>p.getTextWidth(l)));
+  const colL = m + lwid(infos.map(i=>i[0])) + 1.6;
+  const rl = refs.filter(Boolean); let xr = 0, colR = 0;
+  if(rl.length){ p.setFont("helvetica","normal"); const vw = Math.max(...rl.map(r=>p.getTextWidth(r[1]))); p.setFont("helvetica","bold");
+    const lw2 = lwid(rl.map(r=>r[0])); xr = W - m - (lw2 + 1.6 + 4 + vw); colR = xr + lw2 + 1.6; }
+  infos.forEach(([l,v],i)=>{
+    p.setFont("helvetica","bold"); p.setFontSize(10.5); p.text(l, m, y); p.text(":", colL, y);
+    p.setFont("helvetica","normal"); p.text(String(v||""), colL+4, y);
+    const r = refs[i];
+    if(r){ p.setFont("helvetica","bold"); p.text(r[0], xr, y); p.text(":", colR, y); p.setFont("helvetica","normal"); p.text(r[1], colR+4, y); }
+    y += 6.2;
   });
-  y += 8;
+  y += 14;
   p.setFontSize(13); p.setFont("helvetica","normal");
-  const nom = (quitus.nom||"").trim();
-  const intro = "Je, soussigné(e) "+(nom||"……………………………………")+", certifie que les réserves suivantes ont bien été levées :";
+  const intro = "Je, soussigné(e) "+(o.nom||"……………………………………")+", certifie que les réserves suivantes ont bien été levées :";
   const il = p.splitTextToSize(intro, cw); p.text(il, m, y); y += il.length*6.6 + 4;
-  const lignes = String(quitus.reserves||"").split("\n").map(s=>s.trim()).filter(Boolean);
   p.setFontSize(12);
-  (lignes.length?lignes:["",""]).forEach(l=>{
-    if(!l){ p.setDrawColor(150); p.setLineWidth(0.2); p.line(m+6,y+2,W-m,y+2); y += 9; return; }
-    const ls = p.splitTextToSize(l, cw-8); p.text("•", m+1, y); p.text(ls, m+6, y); y += ls.length*6 + 2.5;
+  (o.lignes.length?o.lignes:["",""]).forEach(l=>{
+    const ls = l ? p.splitTextToSize(l, cw-8) : [""];
+    y = qEnsure(D, y, ls.length*6+3);
+    if(!l){ p.setFontSize(12); qDots(p, m+6, y, cw-6); y += 9; return; }
+    p.text("-", m+1, y); p.text(ls, m+6, y); y += ls.length*6 + 3.4;
   });
-  y = Math.max(y+14, 190)-11;
-  /* observations du locataire */
-  y += 11; p.setFont("helvetica","italic"); p.setFontSize(13); p.text("Observations éventuelles :", m, y);
-  p.setFont("helvetica","normal"); p.setFontSize(12);
-  const ob = String(quitus.obs||"").trim();
-  if(signed){
-    y += 7; const ol = p.splitTextToSize(ob || "SO", cw); p.text(ol, m, y); y += (ol.length-1)*6;
-  } else {
-    p.setDrawColor(150); p.setLineWidth(0.2); y += 8; p.line(m, y, W-m, y); y += 9; p.line(m, y, W-m, y);
-  }
-  y += 14; p.setFont("helvetica","italic"); p.setFontSize(13);
-  p.text("Nom du locataire : ", m, y); const lw = p.getTextWidth("Nom du locataire : "); p.setFont("helvetica","normal"); p.text(nom, m+lw, y);
-  y += 8; p.setFont("helvetica","italic"); p.text("Signature :", m, y);
-  p.setFont("helvetica","normal"); p.setFontSize(12);
-  if(signed && quitus.sig){
-    pdfFitImage(p, quitus.sig, m+28, y-8, 70, 30);
-    const at = (typeof SIG_AT!=="undefined") ? SIG_AT[quitus.sig] : null;
-    p.text("Signé le "+(at? (at.d+" à "+at.h) : dt), m+104, y+2);
-  } else if(!signed){
-    p.text("Date : "+dt+"   Heure : ........", m+104, y);
-  }
-  return pdf.output("blob");
+  /* bloc de fin gardé d'un seul tenant : observations, puis signature à droite */
+  y = qEnsure(D, y+10, 80);
+  p.setFont("helvetica","bold"); p.setFontSize(12); p.text("Observations éventuelles :", m, y);
+  p.setFont("helvetica","normal");
+  if(signed){ y += 7; const ol = p.splitTextToSize(o.ob || "SO", cw); p.text(ol, m, y); y += (ol.length-1)*6; }
+  else { y += 8; qDots(p, m, y, cw); y += 8; qDots(p, m, y, cw); }
+  y += 25;
+  const sx = W/2 + 8;
+  p.setFont("helvetica","bold"); const w1 = p.getTextWidth("Nom du signataire :"); p.text("Nom du signataire :", sx, y); p.setFont("helvetica","normal"); p.text(o.nom, sx+w1+3, y);
+  y += 9; p.setFont("helvetica","bold");
+  const l2 = (signed && quitus.sig) ? "Signé le :" : "Date :", w2 = p.getTextWidth(l2); p.text(l2, sx, y); p.setFont("helvetica","normal");
+  p.text((signed && quitus.sig) ? o.signedTxt : o.dt, sx+w2+3, y);
+  y += 11; p.setFont("helvetica","bold"); p.text("Signature :", sx, y);
+  if(signed && quitus.sig) pdfFitImage(p, quitus.sig, sx+26, y-7, W-m-(sx+26), 30);
+  y += 22;
+  qFin(p, W, cw, m, y, o);
+  return p.output("blob");
+}
+
+function qPdfB(signed){
+  /* présentation « courrier d'entreprise » : sobre, noir et blanc, comme un document fait sous Word */
+  const [p, D] = qNewPdf(); const o = qData();
+  const W = D.pageW, m = D.margin + 4, cw = W - 2*m, F = "times";
+  const T = (txt, x, y, st, sz, al) => { p.setFont(F, st||"normal"); p.setFontSize(sz||12); p.setTextColor(0,0,0); p.text(txt, x, y, al?{align:al}:undefined); };
+  try{ p.addImage(LOGO_B64,"PNG",m,D.y+1,24,24); }catch(e){}
+  T("PARIS-OUEST CONSTRUCTION", W-m, D.y+8, "bold", 15, "right");
+  T("Entreprise générale de bâtiment depuis 1945", W-m, D.y+14, "italic", 9.5, "right");
+  T("78, Bd Saint-Marcel 75005 PARIS - Tél : 01 69 74 14 22", W-m, D.y+19, "normal", 9.5, "right");
+  p.setDrawColor(0); p.setLineWidth(0.3); p.line(m, D.y+28, W-m, D.y+28);
+  let y = D.y + 44;
+  T("Paris, le "+o.dt, W-m, y, "normal", 12, "right"); y += 16;
+  T("QUITUS DE LEVÉE DE RÉSERVES", W/2, y, "bold", 16, "center");
+  p.setLineWidth(0.4); const tw = p.getTextWidth("QUITUS DE LEVÉE DE RÉSERVES"); p.line(W/2-tw/2, y+1.6, W/2+tw/2, y+1.6); y += 16;
+  const lig = [["Chantier", quitus.chantier],["Lieu", quitus.appart]];
+  if(o.rex) lig.push(["Réf. expert", o.rex]); if(o.rdo) lig.push(["Réf. DO", o.rdo]);
+  lig.forEach(([l,v])=>{ T(l+" :", m, y, "bold", 12); T(String(v||""), m+34, y, "normal", 12); y += 7; });
+  y += 8;
+  const intro = "Je soussigné(e) "+(o.nom||"……………………………………")+", certifie que les réserves suivantes ont bien été levées :";
+  p.setFont(F,"normal"); p.setFontSize(12); const il = p.splitTextToSize(intro, cw); T(il, m, y, "normal", 12); y += il.length*5.8 + 4;
+  (o.lignes.length ? o.lignes : ["",""]).forEach((l,i)=>{
+    p.setFont(F,"normal"); p.setFontSize(12);
+    const ls = l ? p.splitTextToSize(l, cw-12) : [""]; y = qEnsure(D, y, ls.length*5.6+3);
+    if(!l){ p.setFont(F,"normal"); const dw=p.getTextWidth("."); T(".".repeat(Math.floor((cw-8)/dw)), m+8, y, "normal", 12); y += 8; return; }
+    T((i+1)+".", m+1, y, "normal", 12); T(ls, m+9, y, "normal", 12); y += ls.length*5.6 + 2.4;
+  });
+  y = qEnsure(D, y+8, 84);
+  T("Observations éventuelles :", m, y, "bold", 12); y += 1;
+  if(signed){ y += 6; const ol = p.splitTextToSize(o.ob || "SO", cw); T(ol, m, y, "normal", 12); y += (ol.length-1)*5.6; }
+  else { p.setFont(F,"normal"); p.setFontSize(12); const dw=p.getTextWidth("."); [7,7].forEach(d=>{ y += d; T(".".repeat(Math.floor(cw/dw)), m, y, "normal", 12); }); }
+  y += 14;
+  const sx = W/2 + 6;
+  if(signed && quitus.sig){ T("Fait le "+o.signedTxt, sx, y, "normal", 12); }
+  else { T("Fait à ........................., le "+o.dt, sx, y, "normal", 12); }
+  y += 8; T("Nom du signataire : "+o.nom, sx, y, "normal", 12);
+  y += 8; T("Lu et approuvé, bon pour accord", sx, y, "italic", 11); y += 3;
+  T("Signature :", sx, y+7, "bold", 12);
+  if(signed && quitus.sig) pdfFitImage(p, quitus.sig, sx+26, y-1, W-m-(sx+26), 28);
+  y += 30;
+  p.setFont(F,"italic"); p.setFontSize(10); p.setTextColor(60,60,60);
+  const fin = p.splitTextToSize(o.fin, cw); p.text(fin, W/2, Math.max(y+10, 266), {align:"center"}); p.setTextColor(0,0,0);
+  return p.output("blob");
 }
 function qGenerate(signed){
   try{
@@ -116,7 +212,8 @@ function renderQuitus(){
   if(q.step==="choice"){
     return '<div class="card"><h2>Quel PDF voulez-vous ?</h2>'
       + '<button class="btn" style="width:100%;margin-bottom:6px;" onclick="qChoose(\'print\')">PDF à imprimer</button><p class="small-note" style="margin:0 0 16px;">Nom du locataire inscrit, signature à faire à la main.</p>'
-      + '<button class="btn" style="width:100%;margin-bottom:6px;" onclick="qChoose(\'sign\')">PDF à signer</button><p class="small-note" style="margin:0 0 6px;">Le locataire signe au doigt sur l\'écran.</p>'
+      + '<button class="btn" style="width:100%;margin-bottom:6px;" onclick="qChoose(\'sign\')">PDF à signer</button><p class="small-note" style="margin:0 0 16px;">Le locataire signe au doigt sur l\'écran.</p>'
+      + '<button class="btn secondary" style="width:100%;margin-bottom:6px;" onclick="lienQuitus()">🔗 Envoyer un lien à faire signer</button><p class="small-note" style="margin:0 0 6px;">Le locataire ouvre le lien sur son téléphone et signe : le quitus arrive prérempli.</p>'
       + '<div class="row-actions"><button class="btn secondary" onclick="quitus.step=\'form\';render()">← Retour</button></div></div>';
   }
   if(q.step==="sign"){
